@@ -7,6 +7,9 @@ doc/conky.1
 README
 build*/
 doc/*.html
+dist/run/
+dist/build/
+dist/scripts/Nbuild.sh
 
 Makefile
 CMakeCache.txt

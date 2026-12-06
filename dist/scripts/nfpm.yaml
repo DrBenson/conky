@@ -1,0 +1,35 @@
+name: "conky"
+arch: "amd64"
+platform: "linux"
+version: v1.27.2-28
+release: 1
+section: "net"
+priority: "optional"
+maintainer: "DrBenson <Benson.Dr@gmail.com>"
+description: |
+  A system monitor for X originally based on the torsmo code. but more kickass.
+  It just keeps on given'er. Yeah.
+vendor: "conky"
+homepage: "https://conky.cc"
+license: "AGPL-3.0"
+provides:
+  - conky
+contents:
+  - src: "../run/usr/etc/conky/*"
+    dst: "/etc/conky"
+
+  - src: "../run/usr/bin/conky"
+    dst: "/usr/bin/conky"
+
+  - src: "../run/usr/lib64/*"
+    dst: "/usr/lib64"
+
+  - src: "../run/usr/share/*"
+    dst: "/usr/share"
+
+rpm:
+  compression: xz
+
+deb:
+  compression: xz
+
