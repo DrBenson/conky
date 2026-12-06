@@ -6,10 +6,10 @@
  *
  * All code written since the fork of torsmo is licensed under the GPL
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
  * Copyright (c) 2004, Hannu Saransaari and Lauri Hakkarainen
- * Copyright (c) 2005-2024 Brenden Matthews, Philip Kovacs, et. al.
+ * Copyright (c) 2005-2027 Brenden Matthews, Philip Kovacs, et. al.
  *	(see AUTHORS)
  * All rights reserved.
  *
@@ -157,27 +157,28 @@ double get_realtime() {
 }
 
 #if defined(_POSIX_C_SOURCE) && !defined(__OpenBSD__) && !defined(__HAIKU__)
-std::filesystem::path to_real_path(const std::string &source) {
+std::filesystem::path to_real_path(const std::string &source,
+                                   bool allow_commands) {
   wordexp_t p;
-  char **w;
-  int i;
   std::string checked = std::string(source);
   std::string::size_type n = 0;
   while ((n = checked.find(" ", n)) != std::string::npos) {
     checked.replace(n, 1, "\\ ");
     n += 2;
   }
-  const char *csource = source.c_str();
-  if (wordexp(checked.c_str(), &p, 0) != 0) { return std::string(); }
-  w = p.we_wordv;
-  const char *resolved_path = strdup(w[0]);
+  if (wordexp(checked.c_str(), &p, allow_commands ? 0 : WRDE_NOCMD) != 0) {
+    return {};
+  }
+  const std::string resolved_path = p.we_wordc ? p.we_wordv[0] : "";
   wordfree(&p);
+  if (resolved_path.empty()) { return {}; }
   return std::filesystem::weakly_canonical(resolved_path);
 }
 #else
 // TODO: Use this implementation once it's finished.
 // `wordexp` calls shell which is inconsistent across different environments.
-std::filesystem::path to_real_path(const std::string &source) {
+std::filesystem::path to_real_path(const std::string &source,
+                                   bool /*allow_commands*/) {
   /*
   Wordexp (via default shell) does:
   - [x] tilde substitution `~`

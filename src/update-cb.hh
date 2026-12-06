@@ -2,7 +2,7 @@
  *
  * Conky, a system monitor, based on torsmo
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
  * Copyright (C) 2010 Pavel Labath et al.
  *
@@ -41,6 +41,7 @@ namespace conky {
 template <typename Callback>
 class callback_handle;
 void run_all_callbacks();
+void stop_all_callbacks();
 template <typename Callback, typename... Params>
 callback_handle<Callback> register_cb(uint32_t period, Params &&...params);
 
@@ -91,6 +92,7 @@ class callback_base {
                                                       Params &&...params);
 
   friend void conky::run_all_callbacks();
+  friend void conky::stop_all_callbacks();
 
   template <typename Callback>
   friend class conky::callback_handle;

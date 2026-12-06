@@ -15,7 +15,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SCCACHE_VERSION: '0.15.0'
+  SCCACHE_VERSION: '0.20.1'
+  SCCACHE_CACHE_SIZE: '128M'
+  SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
+  # Refresh immutable cache archives on main; PRs only restore them.
+  SCCACHE_REVISION: ${{ github.event.pull_request.base.sha || github.sha }}
 
 jobs:
   changes:
@@ -112,16 +116,39 @@ jobs:
           - clang
           - gcc
     runs-on: ${{ matrix.os }}
+    env:
+      SCCACHE_KEY: sccache-linux-${{ matrix.os }}-${{ matrix.x11 }}-${{ matrix.wayland }}-${{ matrix.compiler }}
     steps:
-      - run: sudo apt-get -qq update
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Refresh APT package indexes
+        timeout-minutes: 5
+        run: .github/scripts/refresh-apt-indexes.sh
       - name: Install dependencies
+        env:
+          MATRIX_OS: ${{ matrix.os }}
+          MATRIX_WAYLAND: ${{ matrix.wayland }}
+          MATRIX_X11: ${{ matrix.x11 }}
+          MATRIX_COMPILER: ${{ matrix.compiler }}
         run: |
-          sudo apt-get install -yqq --no-install-recommends \
+          extra_packages=()
+          if [[ "$MATRIX_X11" == ON ]]; then
+            extra_packages+=(xvfb xauth x11-xserver-utils xfonts-base fonts-dejavu-core)
+          fi
+          if [[ "$MATRIX_OS" == ubuntu-24.04 && "$MATRIX_X11" == ON &&
+                "$MATRIX_WAYLAND" == ON && "$MATRIX_COMPILER" == gcc ]]; then
+            extra_packages+=(sway)
+          fi
+          if [[ "$MATRIX_COMPILER" == clang ]]; then
+            extra_packages+=(clang libc++-dev libc++abi-dev)
+          else
+            extra_packages+=(gcc g++)
+          fi
+
+          sudo apt-get install -yq --no-install-recommends \
             audacious-dev \
-            cmake \
             gawk \
             gperf \
-            lcov \
             libaudclient-dev \
             libcairo2-dev \
             libpango1.0-dev \
@@ -151,44 +178,31 @@ jobs:
             libxft-dev \
             libxinerama-dev \
             libxml2-dev \
+            libxrandr-dev \
             libxmmsclient-dev \
             libxnvctrl-dev \
             ncurses-dev \
             ninja-build \
-            wayland-protocols
-      - name: Install isolated X11 test server
-        if: matrix.x11 == 'ON'
-        run: |
-          sudo apt-get install -yqq --no-install-recommends \
-            xvfb xauth xfonts-base fonts-dejavu-core
-      - name: Install clang and libc++
-        if: matrix.compiler == 'clang'
-        run: |
-          sudo apt-get install -yqq --no-install-recommends \
-            clang \
-            libc++-dev \
-            libc++abi-dev
-      - name: Install gcc
-        if: matrix.compiler == 'gcc'
-        run: |
-          sudo apt-get install -yqq --no-install-recommends \
-            gcc \
-            g++
-      - name: Checkout
-        uses: actions/checkout@v7
+            wayland-protocols \
+            "${extra_packages[@]}"
       - name: Install sccache
+        id: sccache
+        continue-on-error: true
         run: .github/scripts/setup-sccache.sh
-      - name: Load cached compilation artifacts
+      - name: Restore compilation cache
         id: compiler-cache
-        uses: actions/cache@v6
+        if: steps.sccache.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/restore@v6
         with:
-          path: '${{ env.SCCACHE_DIR }}'
-          key: sccache-${{ matrix.os }}-${{ matrix.x11 }}-${{ matrix.wayland }}-${{ matrix.compiler }}
-          restore-keys: |
-            sccache-${{ matrix.os }}-${{ matrix.x11 }}-${{ matrix.wayland }}-${{ matrix.compiler }}
-            sccache-${{ matrix.os }}-${{ matrix.x11 }}-${{ matrix.wayland }}
-            sccache-${{ matrix.os }}-${{ matrix.x11 }}
-            sccache-${{ matrix.os }}
+          path: ${{ env.SCCACHE_DIR }}
+          key: ${{ env.SCCACHE_KEY }}-${{ runner.arch }}-${{ env.SCCACHE_VERSION }}-${{ env.SCCACHE_REVISION }}
+          restore-keys: ${{ env.SCCACHE_KEY }}-${{ runner.arch }}-${{ env.SCCACHE_VERSION }}-
+      - name: Enable sccache
+        id: enable-sccache
+        if: steps.sccache.outcome == 'success'
+        continue-on-error: true
+        run: .github/scripts/setup-sccache.sh --enable
       - name: Configure with CMake
         env:
           MATRIX_COMPILER: ${{ matrix.compiler }}
@@ -205,9 +219,6 @@ jobs:
           # because we need librsvg>=2.52
           RSVG_ENABLED=ON
           [[ "${MATRIX_OS}" == ubuntu-20.04* ]] && RSVG_ENABLED=OFF
-
-          # Reset sccache statistics
-          sccache --zero-stats
 
           cmake . -B build -G Ninja              \
             -DBUILD_AUDACIOUS=ON                 \
@@ -236,6 +247,8 @@ jobs:
       - name: Compile
         run: cmake --build build
       - name: Show sccache stats
+        if: steps.enable-sccache.outcome == 'success'
+        continue-on-error: true
         run: sccache --show-stats
       - name: Test
         working-directory: build
@@ -251,6 +264,13 @@ jobs:
           else
             ctest --output-on-failure
           fi
+      - name: Save compilation cache
+        if: github.ref == 'refs/heads/main' && steps.enable-sccache.outcome == 'success' && steps.compiler-cache.outputs.cache-primary-key != '' && steps.compiler-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   macos:
     name: macOS build and test
@@ -259,6 +279,7 @@ jobs:
     env:
       HOMEBREW_NO_INSTALL_UPGRADE: 1
       HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+      SCCACHE_KEY: sccache-macos-${{ matrix.os }}
     strategy:
       matrix:
         os:
@@ -280,27 +301,32 @@ jobs:
             libxi              \
             libxinerama        \
             libxml2            \
+            libxrandr          \
             lua                \
             ninja              \
             pkg-config
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Configure sccache
+      - name: Install sccache
+        id: sccache
+        continue-on-error: true
         run: .github/scripts/setup-sccache.sh
-      - name: Load cached compilation artifacts
+      - name: Restore compilation cache
         id: compiler-cache
-        uses: actions/cache@v6
+        if: steps.sccache.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/restore@v6
         with:
-          path: '${{ env.SCCACHE_DIR }}'
-          key: sccache-${{ matrix.os }}
-          restore-keys: |
-            sccache-${{ matrix.os }}
-            sccache-
+          path: ${{ env.SCCACHE_DIR }}
+          key: ${{ env.SCCACHE_KEY }}-${{ runner.arch }}-${{ env.SCCACHE_VERSION }}-${{ env.SCCACHE_REVISION }}
+          restore-keys: ${{ env.SCCACHE_KEY }}-${{ runner.arch }}-${{ env.SCCACHE_VERSION }}-
+      - name: Enable sccache
+        id: enable-sccache
+        if: steps.sccache.outcome == 'success'
+        continue-on-error: true
+        run: .github/scripts/setup-sccache.sh --enable
       - name: Configure with CMake
         run: |
-          # Reset sccache statistics
-          sccache --zero-stats
-
           cmake . -B build -G Ninja            \
           -DMAINTAINER_MODE=ON                 \
           -DBUILD_WAYLAND=OFF                  \
@@ -309,10 +335,19 @@ jobs:
       - name: Compile
         run: cmake --build build
       - name: Show sccache stats
+        if: steps.enable-sccache.outcome == 'success'
+        continue-on-error: true
         run: sccache --show-stats
       - name: Test
         working-directory: build
         run: ctest --output-on-failure
+      - name: Save compilation cache
+        if: github.ref == 'refs/heads/main' && steps.enable-sccache.outcome == 'success' && steps.compiler-cache.outputs.cache-primary-key != '' && steps.compiler-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   docker:
     name: Docker
@@ -351,16 +386,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Use Bun package manager
-        uses: oven-sh/setup-bun@v2
+      - name: Install web tools
+        uses: jdx/mise-action@v5
         with:
-          bun-version: 1.3.14
-      - run: bun install --frozen-lockfile
+          install_args: --locked bun lychee
+      - name: Install web dependencies
+        # Retry a transient download failure without relaxing integrity checks.
+        run: bun install --frozen-lockfile || bun install --frozen-lockfile
         working-directory: web
       - run: bun run lint
         working-directory: web
       - run: bun run build
         working-directory: web
+      - name: Check exported links and fragments
+        working-directory: web
+        run: |
+          sh scripts/test-export-links.sh
+          bun run check:export-links
       - run: bun run e2e:headless
         working-directory: web
 
@@ -374,7 +416,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: nixbuild/nix-quick-install-action@v35
+      - uses: nixbuild/nix-quick-install-action@v36
       - name: Restore and cache Nix store
         uses: nix-community/cache-nix-action@v7
         with:
@@ -408,21 +450,53 @@ jobs:
           - release
     permissions:
       contents: read
+    env:
+      SCCACHE_KEY: sccache-appimage-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.mode }}
     steps:
-      - run: sudo apt-get -qq update
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Refresh APT package indexes
+        timeout-minutes: 5
+        run: .github/scripts/refresh-apt-indexes.sh
+      - name: Prepare APT archive cache
+        if: matrix.os == 'ubuntu-24.04' && matrix.arch == 'x86_64' && !startsWith(github.ref, 'refs/tags/')
+        run: |
+          mkdir -p "$RUNNER_TEMP/apt-archives"
+          {
+            printf 'APT_ARCHIVES_DIR=%s\n' "$RUNNER_TEMP/apt-archives"
+            printf 'APT_CACHE_WEEK=%s\n' "$(date -u +%G-%V)"
+          } >> "$GITHUB_ENV"
+      - name: Cache APT archives
+        if: env.APT_ARCHIVES_DIR != ''
+        continue-on-error: true
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.APT_ARCHIVES_DIR }}/*.deb
+          key: apt-appimage-${{ matrix.os }}-${{ matrix.arch }}-${{ env.APT_CACHE_WEEK }}
       - name: Install dependencies
         env:
           MATRIX_OS: ${{ matrix.os }}
         run: |
           # 26.04 renamed the package to libfuse2t64; older releases use libfuse2.
           FUSE_PKG=libfuse2
-          if [ "$MATRIX_OS" = "ubuntu-26.04" ]; then FUSE_PKG=libfuse2t64; fi
-          sudo apt-get install -yqq --no-install-recommends \
+          case "$MATRIX_OS" in
+            ubuntu-22.04) CLANG_VERSION=15 ;;
+            ubuntu-24.04) CLANG_VERSION=18 ;;
+            ubuntu-26.04) CLANG_VERSION=21; FUSE_PKG=libfuse2t64 ;;
+            *) echo "No AppImage toolchain for $MATRIX_OS" >&2; exit 1 ;;
+          esac
+          apt_options=()
+          if [[ -n "${APT_ARCHIVES_DIR:-}" ]]; then
+            apt_options=(-o "Dir::Cache::archives=$APT_ARCHIVES_DIR/")
+          fi
+          sudo apt-get "${apt_options[@]}" install -yq --no-install-recommends \
             audacious-dev \
-            cmake \
+            "clang-${CLANG_VERSION}" \
+            curl \
             gawk \
             gperf \
-            lcov \
             libaudclient-dev \
             libcairo2-dev \
             libcurl4-gnutls-dev \
@@ -430,7 +504,9 @@ jobs:
             libfreetype-dev \
             libfreetype6-dev \
             libstdc++6 \
-            $FUSE_PKG \
+            "$FUSE_PKG" \
+            "libc++-${CLANG_VERSION}-dev" \
+            "libc++abi-${CLANG_VERSION}-dev" \
             libglib2.0-dev \
             libical-dev \
             libimlib2-dev \
@@ -450,16 +526,14 @@ jobs:
             libxft-dev \
             libxinerama-dev \
             libxml2-dev \
+            libxrandr-dev \
             libxmmsclient-dev \
             libxnvctrl-dev \
             ncurses-dev \
             ninja-build \
             pandoc \
             wayland-protocols
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
+          printf 'CC=clang-%s\nCXX=clang++-%s\n' "$CLANG_VERSION" "$CLANG_VERSION" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -471,46 +545,33 @@ jobs:
         run: |
           echo "${{ secrets.GPG_DEPLOY_KEY }}" > appimage/secret.gpg
           gpg --import appimage/secret.gpg
-      - name: Set clang version to 15 for ubuntu-22.04
-        if: matrix.os == 'ubuntu-22.04'
-        run: |
-          echo "CLANG_VERSION=15" | tee -a "${GITHUB_ENV}"
-      - name: Set clang version to 18 for ubuntu-24.04
-        if: matrix.os == 'ubuntu-24.04'
-        run: |
-          echo "CLANG_VERSION=18" | tee -a "${GITHUB_ENV}"
-      - name: Set clang version to 21 for ubuntu-26.04
-        if: matrix.os == 'ubuntu-26.04'
-        run: |
-          echo "CLANG_VERSION=21" | tee -a "${GITHUB_ENV}"
-      - name: Install libc++, set CC and CXX env vars
-        run: |
-          sudo apt-get install -yqq --no-install-recommends \
-            "libc++-${CLANG_VERSION}-dev" \
-            "libc++abi-${CLANG_VERSION}-dev"
-          echo "CC=clang-${CLANG_VERSION}" | tee -a "${GITHUB_ENV}"
-          echo "CXX=clang++-${CLANG_VERSION}" | tee -a "${GITHUB_ENV}"
-
       - name: Install sccache
-        if: startsWith(github.ref, 'refs/tags/') != true
+        id: sccache
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        continue-on-error: true
         run: .github/scripts/setup-sccache.sh
-      - name: Load cached compilation artifacts
-        if: startsWith(github.ref, 'refs/tags/') != true
+      - name: Restore compilation cache
         id: compiler-cache
-        uses: actions/cache@v6
+        if: steps.sccache.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/restore@v6
         with:
-          path: '${{ env.SCCACHE_DIR }}'
-          key: sccache-${{ matrix.os }}-${{ matrix.arch }}
-          restore-keys: |
-            sccache-${{ matrix.os }}-${{ matrix.arch }}
-            sccache-${{ matrix.os }}
-            sccache-
+          path: ${{ env.SCCACHE_DIR }}
+          key: ${{ env.SCCACHE_KEY }}-${{ env.SCCACHE_VERSION }}-${{ env.SCCACHE_REVISION }}
+          restore-keys: ${{ env.SCCACHE_KEY }}-${{ env.SCCACHE_VERSION }}-
+      - name: Enable sccache
+        id: enable-sccache
+        if: steps.sccache.outcome == 'success'
+        continue-on-error: true
+        run: .github/scripts/setup-sccache.sh --enable
       - name: Build AppImage
         run: ./appimage/build.sh --${{ matrix.mode }}
         env:
+          APPIMAGE_BUILD_DIR: ${{ github.workspace }}/build
           RELEASE: "${{ startsWith(github.ref, 'refs/tags/') && 'ON' || 'OFF' }}"
       - name: Show sccache stats
-        if: startsWith(github.ref, 'refs/tags/') != true
+        if: steps.enable-sccache.outcome == 'success'
+        continue-on-error: true
         run: sccache --show-stats
       - run: ./conky-${{ matrix.arch }}.AppImage --version
       - name: Set CONKY_VERSION
@@ -534,12 +595,24 @@ jobs:
           path: '${{ env.ASSET_NAME }}'
           name: '${{ env.ASSET_NAME }}'
           if-no-files-found: error
+          compression-level: 0
       - name: Upload man page artifact
+        # All variants generate the same man page; only the canonical build uploads it.
+        if: matrix.os == 'ubuntu-22.04' && matrix.arch == 'x86_64' && matrix.mode == 'release'
         uses: actions/upload-artifact@v7
         with:
           name: conky.1.gz
           path: conky.1.gz
           overwrite: true
+          if-no-files-found: error
+          compression-level: 0
+      - name: Save compilation cache
+        if: github.ref == 'refs/heads/main' && steps.enable-sccache.outcome == 'success' && steps.compiler-cache.outputs.cache-primary-key != '' && steps.compiler-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   release:
     name: Create release

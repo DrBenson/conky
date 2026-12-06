@@ -2,7 +2,7 @@
  *
  * Conky, a system monitor, based on torsmo
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
  * Copyright (C) 2018-2021 François Revol et al.
  *
@@ -82,6 +82,9 @@ class display_output_wayland : public display_output_base {
 
   // Wayland-specific
 };
+
+bool wayland_prepare_reload(lua::state &config);
+void wayland_cancel_reload();
 
 }  // namespace conky
 

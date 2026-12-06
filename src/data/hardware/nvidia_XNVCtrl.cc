@@ -6,10 +6,10 @@
  *
  * All code written since the fork of torsmo is licensed under the GPL
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
  * Copyright (c) 2008 Markus Meissner
- * Copyright (c) 2005-2024 Brenden Matthews, Philip Kovacs, et. al.
+ * Copyright (c) 2005-2027 Brenden Matthews, Philip Kovacs, et. al.
  *	(see AUTHORS)
  * All rights reserved.
  *
@@ -99,6 +99,7 @@
 #include "../../logging.h"
 #include "NVCtrl/NVCtrl.h"
 #include "NVCtrl/NVCtrlLib.h"
+#include "nvidia-selector.hh"
 
 // Current implementation uses X11 specific system utils
 #include "../../output/x11.h"
@@ -381,8 +382,8 @@ class nvidia_display_setting
   typedef conky::simple_config_setting<std::string> Base;
 
  protected:
-  virtual void lua_setter(lua::state &l, bool init);
-  virtual void cleanup(lua::state &l);
+  void lua_setter(lua::state &l, bool init) override;
+  void cleanup(lua::state &l) override;
 
   std::string nvdisplay;
 
@@ -425,6 +426,8 @@ nvidia_display_setting nvidia_display;
 // Evaluate module parameters and prepare query
 int set_nvidia_query(struct text_object *obj, const char *arg,
                      text_node_t special_type) {
+  if (!conky::nvidia::parse_gpu_argument(arg).uuid.empty()) { return 1; }
+
   nvidia_s *nvs;
   int aid;
   int ilen;

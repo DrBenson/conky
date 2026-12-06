@@ -6,10 +6,10 @@
  *
  * All code written since the fork of torsmo is licensed under the GPL
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
  * Copyright (c) 2004, Hannu Saransaari and Lauri Hakkarainen
- * Copyright (c) 2005-2024 Brenden Matthews, Philip Kovacs, et. al.
+ * Copyright (c) 2005-2027 Brenden Matthews, Philip Kovacs, et. al.
  *	(see AUTHORS)
  * All rights reserved.
  *
@@ -40,6 +40,10 @@ size_t remove_comments(char *string);
 
 int extract_variable_text_internal(struct text_object *retval,
                                    const char *const_p);
+
+// Uses the production text scanner and object dispatch, without constructing
+// runtime objects or using the active configuration.
+void validate_config_text(lua::state &config, const char *text);
 
 void free_text_objects(struct text_object *root);
 

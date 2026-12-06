@@ -1,9 +1,9 @@
 #
 # Conky, a system monitor, based on torsmo
 #
-# Please see COPYING for details
+# Please see LICENSE.md and LICENSE.BSD for details
 #
-# Copyright (c) 2005-2025 Brenden Matthews, et. al. (see AUTHORS) All rights
+# Copyright (c) 2005-2027 Brenden Matthews, et. al. (see AUTHORS) All rights
 # reserved.
 #
 # This program is free software: you can redistribute it and/or modify it under
@@ -667,6 +667,12 @@ if(BUILD_X11)
 
       set(conky_libs ${conky_libs} ${X11_Xinerama_LIB})
     endif(BUILD_XINERAMA)
+
+    if(X11_Xrandr_FOUND)
+      set(HAVE_XRANDR true)
+      list(APPEND conky_libs ${X11_Xrandr_LIB})
+      list(APPEND conky_includes ${X11_Xrandr_INCLUDE_PATH})
+    endif()
 
     # check for Xfixes
     if(BUILD_XFIXES)

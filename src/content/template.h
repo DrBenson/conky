@@ -6,10 +6,10 @@
  *
  * All code written since the fork of torsmo is licensed under the GPL
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
  * Copyright (c) 2004, Hannu Saransaari and Lauri Hakkarainen
- * Copyright (c) 2005-2024 Brenden Matthews, Philip Kovacs, et. al.
+ * Copyright (c) 2005-2027 Brenden Matthews, Philip Kovacs, et. al.
  *	(see AUTHORS)
  * All rights reserved.
  *
@@ -30,7 +30,11 @@
 #ifndef _TEMPLATE_H
 #define _TEMPLATE_H
 
-char *find_and_replace_templates(const char *);
+namespace lua {
+class state;
+}
+
+char *find_and_replace_templates(const char *, lua::state &, bool strict);
 int text_contains_templates(const char *);
 
 #endif /* _TEMPLATE_H */

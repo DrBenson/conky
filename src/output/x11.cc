@@ -6,10 +6,10 @@
  *
  * All code written since the fork of torsmo is licensed under the GPL
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
  * Copyright (c) 2004, Hannu Saransaari and Lauri Hakkarainen
- * Copyright (c) 2005-2024 Brenden Matthews, Philip Kovacs, et. al.
+ * Copyright (c) 2005-2027 Brenden Matthews, Philip Kovacs, et. al.
  *	(see AUTHORS)
  * All rights reserved.
  *
@@ -84,6 +84,9 @@ extern "C" {
 #ifdef BUILD_XINERAMA
 #include <X11/extensions/Xinerama.h>
 #endif
+#ifdef HAVE_XRANDR
+#include <X11/extensions/Xrandr.h>
+#endif
 #ifdef BUILD_XSHAPE
 #include <X11/extensions/shape.h>
 #endif /* BUILD_XSHAPE */
@@ -101,6 +104,62 @@ extern "C" {
 
 Display *display = nullptr;
 int screen;
+
+#ifdef HAVE_XRANDR
+static int randr_event_base = -1;
+static int randr_minor_version;
+static Atom preferred_monitor = None;
+static std::vector<conky::absolute_rect<int>> active_monitors;
+
+static void init_xrandr() {
+  preferred_monitor = None;
+  active_monitors.clear();
+  randr_event_base = -1;
+  randr_minor_version = 0;
+  int event_base, error_base, major, minor;
+  if (!XRRQueryExtension(display, &event_base, &error_base) ||
+      !XRRQueryVersion(display, &major, &minor) || major < 1) {
+    return;
+  }
+  randr_event_base = event_base;
+  randr_minor_version = major == 1 ? minor : 5;
+  int mask = RRScreenChangeNotifyMask;
+  if (randr_minor_version >= 2) {
+    mask |= RRCrtcChangeNotifyMask | RROutputChangeNotifyMask;
+  }
+  if (randr_minor_version >= 4) { mask |= RRResourceChangeNotifyMask; }
+  XRRSelectInput(display, RootWindow(display, screen), mask);
+}
+
+bool x11_handle_topology_event(XEvent &event) {
+  if (randr_event_base < 0) { return false; }
+  if (event.type == randr_event_base + RRScreenChangeNotify) {
+    XRRUpdateConfiguration(&event);
+    return true;
+  }
+  if (event.type != randr_event_base + RRNotify) { return false; }
+  const auto &notify = reinterpret_cast<const XRRNotifyEvent &>(event);
+  return notify.subtype == RRNotify_CrtcChange ||
+         notify.subtype == RRNotify_OutputChange ||
+         notify.subtype == RRNotify_ResourceChange;
+}
+
+conky::vec2i x11_keep_on_screen(const conky::rect<int> &geometry) {
+  if (active_monitors.empty()) { return geometry.pos(); }
+  for (const auto &monitor : active_monitors) {
+    if (geometry.x() < monitor.end_x() && geometry.end_x() > monitor.x() &&
+        geometry.y() < monitor.end_y() && geometry.end_y() > monitor.y()) {
+      return geometry.pos();
+    }
+  }
+  // A gap can offset an aligned window onto a head that no longer exists.
+  const int right = std::max(workarea.x(), workarea.end_x() - geometry.width());
+  const int bottom =
+      std::max(workarea.y(), workarea.end_y() - geometry.height());
+  return {std::clamp(geometry.x(), workarea.x(), right),
+          std::clamp(geometry.y(), workarea.y(), bottom)};
+}
+#endif
 
 #ifdef HAVE_XCB_ERRORS
 xcb_connection_t *xcb_connection;
@@ -296,6 +355,10 @@ bool init_x11() {
   XSetErrorHandler(&x11_error_handler);
   XSetIOErrorHandler(&x11_ioerror_handler);
 
+#ifdef HAVE_XRANDR
+  init_xrandr();
+#endif
+
   update_x11_resource_db(true);
   update_x11_workarea();
 
@@ -323,9 +386,31 @@ void deinit_x11() {
   }
 }
 
+static bool double_buffer_on_xwayland = false;
+
+static bool is_xwayland(Display *dpy) {
+  int opcode, event, error;
+  if (XQueryExtension(dpy, "XWAYLAND", &opcode, &event, &error)) {
+    return true;
+  }
+
+  // Older Xwayland releases use the ordinary X.Org vendor string and lack
+  // the extension. Match their virtual input devices, as xinput does.
+  int count = 0;
+  XDeviceInfo *devices = XListInputDevices(dpy, &count);
+  if (devices == nullptr) { return false; }
+  const bool found =
+      std::any_of(devices, devices + count, [](const XDeviceInfo &device) {
+        return device.name && std::strncmp(device.name, "xwayland-", 9) == 0;
+      });
+  XFreeDeviceList(devices);
+  return found;
+}
+
 bool x11_set_up_double_buffer(lua::state &l) {
   // double_buffer makes no sense when not drawing to a window
   if (!display || !window.window) { return false; }
+  double_buffer_on_xwayland = is_xwayland(display);
 
   if (window.back_buffer != None) {
 #ifdef BUILD_XDBE
@@ -407,6 +492,32 @@ void update_x11_workarea() {
       conky::vec2i::Zero(), conky::vec2i(DisplayWidth(display, screen),
                                          DisplayHeight(display, screen)));
 
+#ifdef HAVE_XRANDR
+  if (randr_event_base >= 0 && randr_minor_version >= 5) {
+    int count = 0;
+    auto *monitors =
+        XRRGetMonitors(display, RootWindow(display, screen), True, &count);
+    active_monitors.clear();
+    if (monitors != nullptr && count > 0) {
+      int index = head_index.get(*state);
+      if (preferred_monitor == None && index >= 0 && index < count) {
+        preferred_monitor = monitors[index].name;
+      }
+      size_t selected = 0;
+      for (int i = 0; i < count; ++i) {
+        const auto &monitor = monitors[i];
+        if (monitor.name == preferred_monitor) { selected = i; }
+        active_monitors.emplace_back(conky::vec2i(monitor.x, monitor.y),
+                                     conky::vec2i(monitor.x + monitor.width,
+                                                  monitor.y + monitor.height));
+      }
+      workarea = active_monitors[selected];
+    }
+    if (monitors != nullptr) { XRRFreeMonitors(monitors); }
+    if (!active_monitors.empty()) { return; }
+  }
+#endif
+
 #ifdef BUILD_XINERAMA
   /* if xinerama is being used, adjust workarea to the head's area */
   int useless1, useless2;
@@ -428,13 +539,22 @@ void update_x11_workarea() {
 
   int i = head_index.get(*state);
   if (i < 0 || i >= heads) {
-    LOG_WARNING("invalid head index {}, valid range 0-{}", i, heads - 1);
-    return;
+#ifdef HAVE_XRANDR
+    if (randr_event_base >= 0) {
+      i = 0;
+    } else
+#endif
+    {
+      LOG_WARNING("invalid head index {}, valid range 0-{}", i, heads - 1);
+      XFree(si);
+      return;
+    }
   }
-
-  XineramaScreenInfo *ps = &si[i];
-  workarea.set_pos(ps->x_org, ps->y_org);
-  workarea.set_size(ps->width, ps->height);
+  if (heads > 0) {
+    const auto &head = si[i];
+    workarea.set_pos(head.x_org, head.y_org);
+    workarea.set_size(head.width, head.height);
+  }
   XFree(si);
 
   LOG_DEBUG("fixed xinerama area to {}", workarea);
@@ -452,7 +572,6 @@ static Window find_desktop_window(Window root) {
   int display_width = DisplayWidth(display, screen);
   int display_height = DisplayHeight(display, screen);
   desktop = find_desktop_window_impl(root, display_width, display_height);
-  update_x11_workarea();
   desktop =
       find_desktop_window_impl(desktop, workarea.width(), workarea.height());
 
@@ -481,12 +600,18 @@ void set_transparent_background(conky_x11_window *window) {
         "opacity={}",
         colour.red, colour.green, colour.blue, colour.alpha, xcolor,
         window->opacity);
+#ifdef BUILD_XDBE
+    window->solid_background_pixel = xcolor;
+#endif
     XSetWindowBackground(display, window->window, xcolor);
     return;
   }
 
   // pseudo transparency
   if (window->opacity == 0) {
+#ifdef BUILD_XDBE
+    window->solid_background_pixel.reset();
+#endif
     Window parent = win;
     unsigned int i;
 
@@ -507,6 +632,9 @@ void set_transparent_background(conky_x11_window *window) {
   // fill, ignoring the alpha channel.
   Colour colour = get_background_colour_preference(*state);
   unsigned long xcolor = colour.to_x11_color(display, screen, false, false);
+#ifdef BUILD_XDBE
+  window->solid_background_pixel = xcolor;
+#endif
   XSetWindowBackground(display, window->window, xcolor);
 }
 #endif /* OWN_WINDOW */
@@ -743,7 +871,9 @@ void x11_init_window(lua::state &l) {
         window.opacity = 0xff;
       }
     } else {
-      int flags = CWOverrideRedirect | CWBackingStore;
+      // Keep the existing pixels anchored while a resize is in flight.
+      // The redraw fills newly exposed space once the new frame is ready.
+      int flags = CWOverrideRedirect | CWBackingStore | CWBitGravity;
       window.color_depth = CopyFromParent;
 
       uint8_t background_alpha = get_background_alpha_preference(l);
@@ -790,6 +920,7 @@ void x11_init_window(lua::state &l) {
          * No WM hints or button processing needed. */
         XSetWindowAttributes attrs = {
             .background_pixmap = ParentRelative,
+            .bit_gravity = NorthWestGravity,
             .backing_store = Always,
             .event_mask = StructureNotifyMask | ExposureMask,
             .override_redirect = True,
@@ -817,6 +948,7 @@ void x11_init_window(lua::state &l) {
          * Process hints and buttons. */
         XSetWindowAttributes attrs = {
             .background_pixmap = ParentRelative,
+            .bit_gravity = NorthWestGravity,
             .backing_store = Always,
             .event_mask = StructureNotifyMask | ExposureMask | ButtonPressMask |
                           ButtonReleaseMask,
@@ -1415,6 +1547,17 @@ inline std::array<long, x11_strut::COUNT> array() {
 }
 
 static std::optional<std::array<long, 4>> monitor_area() {
+#ifdef HAVE_XRANDR
+  if (!active_monitors.empty()) {
+    for (const auto &monitor : active_monitors) {
+      if (auto area =
+              x11_monitor_strut_area(window.geometry, monitor.to_sized())) {
+        return area;
+      }
+    }
+    return std::nullopt;
+  }
+#endif
 #ifdef BUILD_XINERAMA
   if (XineramaIsActive(display)) {
     int count = 0;
@@ -1780,8 +1923,9 @@ static void update_input_shape_from_alpha() {
          * hook) leaves an all-zero pixel, which must not take input. */
         if (!opaque && (pixel & rgb_mask) != 0 && x < image_alpha_w &&
             y < image_alpha_h) {
-          opaque = image_alpha_pixels[static_cast<size_t>(y) * image_alpha_w +
-                                      x] != 0;
+          opaque =
+              image_alpha_pixels[static_cast<size_t>(y) * image_alpha_w + x] !=
+              0;
         }
         if (opaque) {
           mask[static_cast<size_t>(y / CELL) * cols + (x / CELL)] = 1;
@@ -1868,29 +2012,46 @@ void swap_x11_buffers() {
 #if defined(BUILD_XSHAPE) && defined(OWN_WINDOW)
   update_input_shape_from_alpha();
 #endif /* BUILD_XSHAPE */
-#ifdef BUILD_XDBE
-  if (use_double_buffer.get(*state)) {
-    XdbeSwapInfo swap;
+  if (!use_double_buffer.get(*state)) { return; }
 
-    swap.swap_window = window.window;
-    swap.swap_action = XdbeBackground;
-    XdbeSwapBuffers(display, &swap, 1);
-  }
-#else  /* BUILD_XDBE */
-  if (use_double_buffer.get(*state)) {
-    XCopyArea(display, window.back_buffer, window.window, window.gc, 0, 0,
-              window.geometry.width(), window.geometry.height(), 0, 0);
-    Colour c = get_background_colour_preference(*state);
-    unsigned long bg =
-        window.color_depth == argb8888_color_depth
-            ? c.to_x11_color(display, screen, window.opacity < 0xff, true)
-            : c.to_x11_color(display, screen, false, false);
-    XSetForeground(display, window.gc, bg);
-    XFillRectangle(display, window.drawable, window.gc, 0, 0,
+#ifdef BUILD_XDBE
+  XdbeSwapInfo swap{window.window, XdbeBackground};
+  XdbeSwapBuffers(display, &swap, 1);
+  if (double_buffer_on_xwayland && window.owned &&
+      window.solid_background_pixel) {
+    // Some Xwayland setups leave pixels behind after XdbeBackground. Reset
+    // the whole back buffer so the next frame cannot blend with stale pixels.
+    // Keep server-side clearing for inherited/ParentRelative backgrounds.
+    XSetClipMask(display, window.gc, None);
+    XSetForeground(display, window.gc, *window.solid_background_pixel);
+    XFillRectangle(display, window.back_buffer, window.gc, 0, 0,
                    window.geometry.width(), window.geometry.height());
-    XFlush(display);
   }
+#else
+  if (double_buffer_on_xwayland && window.owned) {
+    // Present the whole owned window. On a shared drawable, keep the drawing
+    // clip so the copy cannot overwrite pixels outside Conky's repaint region.
+    XSetClipMask(display, window.gc, None);
+  }
+  XCopyArea(display, window.back_buffer, window.window, window.gc, 0, 0,
+            window.geometry.width(), window.geometry.height(), 0, 0);
+  Colour c = get_background_colour_preference(*state);
+  unsigned long bg =
+      window.color_depth == argb8888_color_depth
+          ? c.to_x11_color(display, screen, window.opacity < 0xff, true)
+          : c.to_x11_color(display, screen, false, false);
+  XSetForeground(display, window.gc, bg);
+  XFillRectangle(display, window.back_buffer, window.gc, 0, 0,
+                 window.geometry.width(), window.geometry.height());
 #endif /* BUILD_XDBE */
+
+#ifdef BUILD_XDBE
+  // Submit the Xwayland present without a round trip. XSync would only
+  // fence X server processing, not the compositor's presentation.
+  if (double_buffer_on_xwayland) { XFlush(display); }
+#else
+  XFlush(display);
+#endif
 }
 
 void print_kdb_led(const int keybit, char *p, unsigned int p_max_size) {

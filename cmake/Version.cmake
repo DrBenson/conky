@@ -1,8 +1,8 @@
 # set(RELEASE true)
 
 set(VERSION_MAJOR "1")
-set(VERSION_MINOR "26")
-set(VERSION_PATCH "4")
+set(VERSION_MINOR "27")
+set(VERSION_PATCH "2")
 
 execute_process(COMMAND ${APP_UNAME} -sm
   RESULT_VARIABLE RETVAL
@@ -24,4 +24,4 @@ else(RELEASE)
     "${RELEASE_VERSION}-pre-${GIT_SHORT_SHA}")
 endif(RELEASE)
 
-set(COPYRIGHT "Copyright Brenden Matthews, et al, 2005-2026")
+set(COPYRIGHT "Copyright Brenden Matthews, et al, 2005-2027")

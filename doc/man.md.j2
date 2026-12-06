@@ -93,6 +93,14 @@ An easy way to force Conky to reload your *\~/.config/conky/conky.conf*:
 \"killall -SIGUSR1 conky\". Saves you the trouble of having to kill and
 then restart.
 
+When a save or SIGUSR1 triggers a reload, Conky checks the new configuration
+and prepares its requested outputs before replacing the running widget.
+If either step fails, the current widget keeps running. Once Conky starts
+replacing the runtime, changes cannot be rolled back.
+Checks and reloads reject errors that startup may recover from, such as
+unknown settings and invalid setting types. Deprecated aliases are still
+accepted.
+
 # OPTIONS
 
 Command line options override configurations defined in configuration
@@ -113,6 +121,19 @@ file.
 
 :   Config file to load instead of *\~/.config/conky/conky.conf*.
 
+**\--check-config**
+
+:   Execute the configuration file as trusted Lua. Check setting names and
+    values, text object names and structural syntax, and arguments that can be
+    checked without constructing text objects. Check output selection, not
+    whether a display or HTTP port is available. Conky compiles scripts listed
+    in `lua_load` without running them or their hooks. Conky does not start
+    collectors or load fonts in this mode.
+
+**\--check-config=syntax**
+
+:   Check only the Lua syntax of the configuration file, without executing it.
+
 **-C \| \--print-config** 
 
 :   Print builtin default config to stdout. See also the section
@@ -123,9 +144,26 @@ file.
 
 :   Daemonize Conky, aka fork to background.
 
+**\--doctor**
+
+:   Report which display backends Conky would try at startup, then exit. If
+     Wayland is planned, query the compositor for advertised shell protocols.
+     Conky does not initialize a display backend or map widgets, but it does
+     execute top-level Lua in the configuration file. Use only a trusted
+     configuration. The report does not verify startup or window placement.
+
 **-D \| \--debug** 
 
 :   Increase debugging output, ie. -DD for more debugging.
+
+**\--list-devices**
+
+:   Print examples of hardware selectors and exit without loading a
+    configuration or connecting to a display. Linux lists hwmon sensors.
+    Linux builds with NVML enabled also list NVIDIA GPUs when the driver is
+    available. The XNVCtrl backend does not list GPUs, and non-Linux builds
+    have no discovery providers. The output may include disk serial numbers
+    and GPU UUIDs; review it before sharing.
 
 **-f \| \--font=** **FONT** 
 
@@ -195,7 +233,7 @@ file.
 {% for item in config_settings['values'] %}
 **{{ item.name }}** {% if item.args %}**{{ item.args | join(" ") }}**{% endif %}
 
-:   {% if item.removed_since %}*(Removed in {{ item.removed_since }}.)* {% elif item.deprecated_since %}*(Deprecated since {{ item.deprecated_since }}.)* {% endif %}{{ item.desc | emoji_yesno | indent(width=4) }}
+:   {% if item.added_since == 'unreleased' %}*(Unreleased.)* {% elif item.added_since %}*(Added in {{ item.added_since }}.)* {% endif %}{% if item.removed_since %}*(Removed in {{ item.removed_since }}.)* {% elif item.deprecated_since %}*(Deprecated since {{ item.deprecated_since }}.)* {% endif %}{{ item.desc | emoji_yesno | indent(width=4) }}
 {%- if item.default %}
 
     Default: {{ item.default }}
@@ -209,7 +247,7 @@ file.
 {% for item in variables['values'] %}
 **{{ item.name }}** {% if item.args %}**{{ item.args | join(" ") }}**{% endif %}
 
-:   {% if item.removed_since %}*(Removed in {{ item.removed_since }}.)* {% elif item.deprecated_since %}*(Deprecated since {{ item.deprecated_since }}.)* {% endif %}{{ item.desc | emoji_yesno | indent(width=4) }}
+:   {% if item.added_since == 'unreleased' %}*(Unreleased.)* {% elif item.added_since %}*(Added in {{ item.added_since }}.)* {% endif %}{% if item.removed_since %}*(Removed in {{ item.removed_since }}.)* {% elif item.deprecated_since %}*(Deprecated since {{ item.deprecated_since }}.)* {% endif %}{{ item.desc | emoji_yesno | indent(width=4) }}
 {%- if item.default %}
 
     Default: {{ item.default }}
@@ -274,14 +312,12 @@ experiment.
 
 *https://github.com/brndnmtthws/conky*
 
-# COPYING
+# LICENSE
 
-Copyright (c) 2005-{{ copyright_year }} Brenden Matthews, Philip Kovacs, et. al. Any
-original torsmo code is licensed under the BSD license (see LICENSE.BSD
-for a copy). All code written since the fork of torsmo is licensed under
-the GPL (see LICENSE.GPL for a copy), except where noted differently
-(such as in portmon and audacious code which are LGPL, and prss which is
-an MIT-style license).
+Copyright (c) 2005-2027 Brenden Matthews, Philip Kovacs, et. al.
+
+Conky is licensed under the GNU GPLv3 (LICENSE.md). See LICENSE.BSD for
+inherited Torsmo code and individual files for other exceptions.
 
 # AUTHORS
 

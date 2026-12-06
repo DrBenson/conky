@@ -6,10 +6,10 @@
  *
  * All code written since the fork of torsmo is licensed under the GPL
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
  * Copyright (c) 2004, Hannu Saransaari and Lauri Hakkarainen
- * Copyright (c) 2005-2024 Brenden Matthews, Philip Kovacs, et. al.
+ * Copyright (c) 2005-2027 Brenden Matthews, Philip Kovacs, et. al.
  *	(see AUTHORS)
  * All rights reserved.
  *
@@ -38,6 +38,10 @@
 
 #include <spdlog/fmt/fmt.h>
 
+namespace lua {
+class state;
+}
+
 namespace conky {
 
 /// List of display output backends that are supported by conky.
@@ -59,6 +63,8 @@ enum class output_t : uint32_t {
   OUTPUT_COUNT
 };
 
+void validate_output_settings(lua::state &config);
+
 /// Display output backend **selection** function.
 ///
 /// This function returns a set of backends that should be used for
@@ -68,9 +74,19 @@ enum class output_t : uint32_t {
 ///   selects a backend that isn't compiled in, selection becomes ambiguous.
 /// - Secondary selection is based on deprecated `out_to_*` settings
 ///
-/// Result of this function is not fully reflective of the truth until backends
-/// get initialised.
-std::set<output_t> &output_backends();
+/// Result and provenance for backend selection before initialization.
+struct output_selection_plan {
+  std::set<output_t> requested;
+  std::set<output_t> candidates;
+  std::set<output_t> selected;
+  std::set<output_t> omitted_unbuilt;
+  std::set<output_t> filtered_primary;
+  bool explicit_selection = false;
+  bool session_inferred = false;
+};
+
+bool validate_output_selection_settings(lua::state &l);
+output_selection_plan parse_output_settings(lua::state &l);
 
 /// True if the output was enabled in settings.
 bool output_enabled(output_t output);

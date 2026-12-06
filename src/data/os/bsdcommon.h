@@ -2,9 +2,9 @@
  *
  * Conky, a system monitor, based on torsmo
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
- * Copyright (c) 2005-2024 Brenden Matthews, Philip Kovacs, et. al.
+ * Copyright (c) 2005-2027 Brenden Matthews, Philip Kovacs, et. al.
  *	(see AUTHORS)
  * All rights reserved.
  *
@@ -35,8 +35,9 @@
 #include <sys/sysctl.h>
 #define BSD_COMMON_PROC_STRUCT struct kinfo_proc2
 #elif defined(__OpenBSD__)
+#include <sys/types.h>  // Required by <sys/sysctl.h>.
+
 #include <sys/sysctl.h>
-#include <sys/types.h>
 #define BSD_COMMON_PROC_STRUCT struct kinfo_proc
 #else
 #error Not supported BSD system

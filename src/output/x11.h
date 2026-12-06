@@ -2,9 +2,9 @@
  *
  * Conky, a system monitor, based on torsmo
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
- * Copyright (c) 2005-2024 Brenden Matthews, Philip Kovacs, et. al.
+ * Copyright (c) 2005-2027 Brenden Matthews, Philip Kovacs, et. al.
  *  (see AUTHORS)
  * All rights reserved.
  *
@@ -139,6 +139,10 @@ struct conky_x11_window {
   XserverRegion damage_scratch = 0;
 
   back_buffer_t back_buffer;
+#ifdef BUILD_XDBE
+  // Absent for inherited backgrounds; those must be cleared by the server.
+  std::optional<unsigned long> solid_background_pixel;
+#endif
   XftDraw *xftdraw;
 
   /// XInput2 extension opcode; 0 if unavailable.
@@ -159,6 +163,10 @@ extern struct conky_x11_window window;
 
 void update_x11_resource_db(bool first_run = false);
 void update_x11_workarea();
+#ifdef HAVE_XRANDR
+bool x11_handle_topology_event(XEvent &event);
+conky::vec2i x11_keep_on_screen(const conky::rect<int> &geometry);
+#endif
 bool init_x11();
 void destroy_window(void);
 void create_gc(void);

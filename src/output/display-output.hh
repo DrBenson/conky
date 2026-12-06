@@ -2,7 +2,7 @@
  *
  * Conky, a system monitor, based on torsmo
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
  * Copyright (C) 2018 François Revol et al.
  *
@@ -38,7 +38,7 @@ typedef struct _cairo_surface cairo_surface_t;
 
 namespace conky {
 
-void initialize_display_outputs();
+void initialize_display_outputs(lua::state &state);
 
 bool shutdown_display_outputs();
 
@@ -152,9 +152,23 @@ class display_output_base {
 
   /// Composite queued images behind text using this output's coordinates.
   virtual void draw_images() {}
+};
 
-  friend void conky::initialize_display_outputs();
-  friend bool conky::shutdown_display_outputs();
+class display_reload {
+ public:
+  display_reload() = default;
+  display_reload(const display_reload &) = delete;
+  display_reload &operator=(const display_reload &) = delete;
+  ~display_reload();
+
+  void prepare(const output_selection_plan &plan, lua::state &config);
+  bool reuse_x11_drawable() const;
+  bool retains(const display_output_base *output) const;
+  void activate() const;
+
+ private:
+  output_selection_plan plan;
+  bool prepared_resources = false;
 };
 
 /*

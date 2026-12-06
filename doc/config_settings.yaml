@@ -22,9 +22,8 @@ desc: |-
   and you can find the sample config file there in
   `/etc/conky/conky.conf`.
 
-  You may want to copy the default config to `~/.config/conky/conky.conf` and
-  modify it there. User configs can be found at
-  https://github.com/brndnmtthws/conky/wiki/Configs.
+  Copy the sample configuration to `~/.config/conky/conky.conf` to customize
+  it. The wiki has more [example configurations](https://github.com/brndnmtthws/conky/wiki/Configs).
 
   Optional arguments are generally denoted with parentheses, for example
   `(optional)`.
@@ -145,6 +144,9 @@ values:
       "wayland-N"/":N" with an optional ".output" selector (e.g.
       "wayland-0.DP-2" or ":0.1"); custom relative socket names can be set via
       WAYLAND_DISPLAY. Output placement on Wayland requires wlr-layer-shell.
+      For Wayland layer surfaces, if the selected output disappears, Conky
+      lets the compositor choose an output. When the original output
+      reappears, Conky requests it again.
   - name: double_buffer
     desc: |-
       Use the Xdbe extension? (eliminates flicker) It is highly
@@ -275,41 +277,35 @@ values:
     desc: Boolean value, if true, text is rendered in lower case.
   - name: lua_draw_hook_post
     desc: |-
-      This function, if defined, will be called by Conky through
-      each iteration after drawing to the window. Requires a graphical
-      output (X11 or Wayland). Takes any number of optional arguments.
-      Use this hook for drawing things on top of what Conky draws.
-      Conky puts 'conky_' in front of function_name to prevent accidental
-      calls to the wrong function unless you place 'conky_' in front of
-      it yourself. Use `conky_surface()` inside the hook to obtain the
-      current drawing surface.
+      Runs after Conky draws each frame. Use it to draw on top of Conky's
+      output. Requires X11 or Wayland and accepts optional arguments.
+
+      Conky adds the `conky_` prefix to `function_name` if it is missing.
+      Call [`conky_surface()`](https://conky.cc/lua#conky_surface%28%29) inside
+      the hook to get the current drawing surface.
     args:
       - function_name
       - [function arguments]
   - name: lua_draw_hook_pre
     desc: |-
-      This function, if defined, will be called by Conky through
-      each iteration before drawing to the window. Requires a graphical
-      output (X11 or Wayland). Takes any number of optional arguments.
-      Use this hook for drawing things on top of what Conky draws.
-      Conky puts 'conky_' in front of function_name to prevent accidental
-      calls to the wrong function unless you place 'conky_' in front of
-      it yourself. Use `conky_surface()` inside the hook to obtain the
-      current drawing surface.
+      Runs before Conky draws each frame. Use it to draw behind Conky's
+      output. Requires X11 or Wayland and accepts optional arguments.
+
+      Conky adds the `conky_` prefix to `function_name` if it is missing.
+      Call [`conky_surface()`](https://conky.cc/lua#conky_surface%28%29) inside
+      the hook to get the current drawing surface.
     args:
       - function_name
       - [function arguments]
   - name: lua_http_response_hook
     desc: |-
-      This function, if defined, will be called by Conky on each request
-      when using the HTTP output (`output_backend = 'http'`). It should
-      return a table
-      with a 'body' string, and optionally a 'status' number (defaults to
-      200) and a 'headers' table mapping header names to values. If unset,
-      or if the returned value can't be used, Conky falls back to its
-      default HTML page. Conky puts 'conky_' in front of function_name to
-      prevent accidental calls to the wrong function unless you place
-      'conky_' in front of it yourself.
+      Runs for each request when [`output_backend`](#output_backend) is
+      set to `'http'`. Return a table with a `body` string, an optional
+      `status` number (default: `200`), and an optional `headers` table
+      mapping header names to values. If the hook is unset or returns an
+      unusable value, Conky serves its default HTML page.
+
+      Conky adds the `conky_` prefix to `function_name` if it is missing.
     args:
       - function_name
   - name: lua_load
@@ -332,6 +328,9 @@ values:
       passed to this function as the first argument. Use this hook for detecting
       mouse input and acting on it. Conky requires that the function declaration
       has a 'conky_' prefix to prevent accidental calls to the wrong function.
+      Wayland layer surfaces pass pointer input through to whatever is beneath
+      them when no mouse hook is configured. Regular Wayland toplevels keep
+      their normal input behavior.
     args:
       - function_name
   - name: lua_shutdown_hook
@@ -475,6 +474,9 @@ values:
       This replaces the deprecated `out_to_x`, `out_to_wayland`,
       `out_to_ncurses`, `out_to_http`, and `out_to_console` settings, which
       remain accepted for backwards compatibility.
+      Run `conky --doctor` with a trusted configuration to see which backends
+      Conky would try and which requested backends are missing from the build.
+      The report does not verify that a backend can initialize.
   - name: override_utf8_locale
     desc: Force UTF8. Requires [XFT](#use_xft).
   - name: overwrite_file
@@ -764,4 +766,7 @@ values:
       Replaced by [`text_alpha`](#text_alpha); it unifies the old X11 `xftalpha`
       and Wayland `textalpha` settings.
   - name: xinerama_head
-    desc: Specify a Xinerama head.
+    desc: |-
+      Select a monitor by its zero-based index on X11. With RandR 1.5 or later,
+      if that monitor disappears, Conky uses an available monitor. It returns
+      to the original monitor when it reappears, even if its index has changed.

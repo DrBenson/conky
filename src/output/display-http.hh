@@ -2,7 +2,7 @@
  *
  * Conky, a system monitor, based on torsmo
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
  * Copyright (C) 2018-2021 François Revol et al.
  *
@@ -60,6 +60,10 @@ class display_output_http : public display_output_base {
   // std::string webpage;
   // struct MHD_Daemon *httpd;
 };
+
+bool http_prepare_reload(lua::state &config);
+void http_cancel_reload();
+bool http_retain_during_reload();
 
 std::string html_escape(const std::string &input);
 

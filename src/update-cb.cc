@@ -2,7 +2,7 @@
  *
  * Conky, a system monitor, based on torsmo
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
  * Copyright (C) 2010 Pavel Labath et al.
  *
@@ -130,6 +130,12 @@ void callback_base::start_routine() {
 
 callback_base::Callbacks callback_base::callbacks(1, get_hash, is_equal);
 }  // namespace priv
+
+void stop_all_callbacks() {
+  auto &callbacks = priv::callback_base::callbacks;
+  for (const auto &callback : callbacks) { callback->stop(); }
+  callbacks.clear();
+}
 
 void run_all_callbacks() {
   using priv::callback_base;

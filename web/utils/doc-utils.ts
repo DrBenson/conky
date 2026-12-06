@@ -1,6 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import yaml from 'js-yaml'
+import { load } from 'js-yaml'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
@@ -20,11 +20,13 @@ export interface DocItem {
   desc_html: string
   default: string | undefined
   args: string[]
+  /** First release that includes the entry, or "unreleased". */
+  added_since?: string
   /** Version the setting was deprecated in, e.g. "1.24.3". */
   deprecated_since?: string
   /** Version the setting was removed in, e.g. "1.23.0". */
   removed_since?: string
-  /** Derived lifecycle marker; computed from the `*_since` fields. */
+  /** Derived status based on the deprecation and removal versions. */
   status?: 'deprecated' | 'removed'
 }
 
@@ -33,7 +35,7 @@ function getDocumentation(source: string): Documentation {
     path.join(DOC_PATH, source),
     'utf-8',
   )
-  const parsed = yaml.load(configSettingsFile.toString()) as Documentation
+  const parsed = load(configSettingsFile) as Documentation
   const docs = {
     ...parsed,
     desc_html: processMarkdown(parsed.desc),

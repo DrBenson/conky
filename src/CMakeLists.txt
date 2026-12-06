@@ -1,9 +1,9 @@
 #
 # Conky, a system monitor, based on torsmo
 #
-# Please see COPYING for details
+# Please see LICENSE.md and LICENSE.BSD for details
 #
-# Copyright (c) 2005-2024 Brenden Matthews, et. al. (see AUTHORS) All rights
+# Copyright (c) 2005-2027 Brenden Matthews, et. al. (see AUTHORS) All rights
 # reserved.
 #
 # This program is free software: you can redistribute it and/or modify it under
@@ -127,6 +127,9 @@ set(conky_sources
   data/hardware/cpu.h
   data/hardware/diskio.cc
   data/hardware/diskio.h
+  data/hardware/hwmon-devices.cc
+  data/hardware/hwmon-devices.hh
+  data/hardware/nvidia-selector.hh
   data/entropy.cc
   data/entropy.h
   data/exec.cc
@@ -436,6 +439,7 @@ if(BUILD_WAYLAND)
   endmacro()
   
   add_protocol(xdg-shell)
+  add_protocol(xdg-output v1)
   add_protocol(wlr-layer-shell v1)
   add_protocol(viewporter)
   # fractional-scale-v1 is vendored in wl_protocols/ (found first), so the build

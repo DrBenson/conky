@@ -2,9 +2,9 @@
  *
  * Conky, a system monitor, based on torsmo
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
- * Copyright (c) 2005-2024 Brenden Matthews, Philip Kovacs, et. al.
+ * Copyright (c) 2005-2027 Brenden Matthews, Philip Kovacs, et. al.
  *	(see AUTHORS)
  * All rights reserved.
  *
@@ -71,6 +71,7 @@ layer_shell_surface::layer_shell_surface(const params &p)
     : m_on_close(p.on_close) {
   m_layer_surface = zwlr_layer_shell_v1_get_layer_surface(
       p.layer_shell, p.surface, p.output, p.layer, p.m_namespace);
+  if (!m_layer_surface) { return; }
   zwlr_layer_surface_v1_add_listener(m_layer_surface, &listener, this);
 }
 
@@ -96,10 +97,10 @@ void layer_shell_surface::handle_configure(void *data,
                                            zwlr_layer_surface_v1 *surface,
                                            uint32_t serial, uint32_t width,
                                            uint32_t height) {
-  (void)data;
   (void)width;
   (void)height;
   zwlr_layer_surface_v1_ack_configure(surface, serial);
+  static_cast<layer_shell_surface *>(data)->m_configured = true;
 }
 
 void layer_shell_surface::handle_closed(void *data,
@@ -121,8 +122,10 @@ const xdg_toplevel_listener xdg_shell_surface::toplevel_listener = {
 
 xdg_shell_surface::xdg_shell_surface(const params &p) : m_on_close(p.on_close) {
   m_xdg_surface = xdg_wm_base_get_xdg_surface(p.xdg_shell, p.surface);
+  if (!m_xdg_surface) { return; }
   xdg_surface_add_listener(m_xdg_surface, &surface_listener, this);
   m_xdg_toplevel = xdg_surface_get_toplevel(m_xdg_surface);
+  if (!m_xdg_toplevel) { return; }
   xdg_toplevel_add_listener(m_xdg_toplevel, &toplevel_listener, this);
   if (!p.title.empty()) {
     xdg_toplevel_set_title(m_xdg_toplevel, p.title.c_str());
@@ -147,8 +150,8 @@ void xdg_shell_surface::set_size(uint32_t width, uint32_t height) {
 void xdg_shell_surface::handle_surface_configure(void *data,
                                                  xdg_surface *surface,
                                                  uint32_t serial) {
-  (void)data;
   xdg_surface_ack_configure(surface, serial);
+  static_cast<xdg_shell_surface *>(data)->m_configured = true;
 }
 
 void xdg_shell_surface::handle_toplevel_configure(void *data,

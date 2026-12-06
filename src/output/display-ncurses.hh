@@ -2,7 +2,7 @@
  *
  * Conky, a system monitor, based on torsmo
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
  * Copyright (C) 2018 François Revol et al.
  *
@@ -60,6 +60,9 @@ class display_output_ncurses : public display_output_console {
 
   // ncurses-specific
 };
+
+bool ncurses_prepare_reload();
+void ncurses_cancel_reload();
 
 }  // namespace conky
 

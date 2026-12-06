@@ -2,11 +2,11 @@
  *
  * Conky, a system monitor, based on torsmo
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
  * Copyright (C) 2018 François Revol et al.
  * Copyright (c) 2004, Hannu Saransaari and Lauri Hakkarainen
- * Copyright (c) 2005-2024 Brenden Matthews, Philip Kovacs, et. al.
+ * Copyright (c) 2005-2027 Brenden Matthews, Philip Kovacs, et. al.
  *	(see AUTHORS)
  * All rights reserved.
  *
@@ -26,11 +26,26 @@
 
 #include <config.h>
 
+#include <algorithm>
+#include <string>
 #include <vector>
 
+#include "../conky.h"
 #include "../logging.h"
 #include "display-output.hh"
 #include "output-setting.hh"
+#ifdef BUILD_X11
+#include "display-x11.hh"
+#endif
+#ifdef BUILD_HTTP
+#include "display-http.hh"
+#endif
+#ifdef BUILD_NCURSES
+#include "display-ncurses.hh"
+#endif
+#ifdef BUILD_WAYLAND
+#include "display-wayland.hh"
+#endif
 
 namespace conky {
 /*
@@ -53,32 +68,49 @@ display_outputs_t &registered_outputs() {
 }
 
 extern std::set<output_t> resolved_outputs;
-std::set<output_t> parse_output_settings();
 
-void initialize_display_outputs() {
+static bool initialize_output(display_output_base *output) {
+  struct reset_current {
+    ~reset_current() { current_display_outputs.clear(); }
+  } reset;
+  current_display_outputs.push_back(output);
+  if (!output->initialize()) { return false; }
+  LOG_DEBUG("initialized display output '{}'", output->name);
+  return true;
+}
+
+void initialize_display_outputs(lua::state &state) {
   for (auto [t, out] : registered_outputs()) {
     LOG_DEBUG("found display output '{}'", out->name);
   }
 
-  auto selected_outputs = parse_output_settings();
+  auto plan = parse_output_settings(state);
   std::set<output_t> initialized_selection;
+  auto format_selection = [](const std::set<output_t> &outputs) {
+    std::string result;
+    for (auto output : outputs) {
+      if (!result.empty()) { result += ", "; }
+      result += fmt::format("{}", output);
+    }
+    return result.empty() ? std::string("none") : result;
+  };
+  LOG_INFO("display startup: {} selection; requested [{}], will try [{}]",
+           plan.explicit_selection ? "explicit" : "inferred or legacy",
+           format_selection(plan.requested), format_selection(plan.selected));
 
-  for (auto output_type : selected_outputs) {
+  for (auto output_type : plan.selected) {
     auto primary_it = registered_outputs().find(output_type);
-    if (primary_it == registered_outputs().end()) continue;
+    if (primary_it == registered_outputs().end()) {
+      LOG_WARNING("display backend '{}' was selected but is not registered",
+                  output_type);
+      continue;
+    }
     auto output = primary_it->second;
 
-    // Expose the output under initialization so global helpers called
-    // from initialize() (e.g. setup_fonts()/load_fonts() via
-    // X11_create_window()) resolve through display_outputs() instead of
-    // running against an empty active list. active_display_outputs is
-    // only populated at the end of this function.
-    conky::current_display_outputs.push_back(output);
-    bool initialized = output->initialize();
-    conky::current_display_outputs.clear();
-    if (initialized) {
-      LOG_DEBUG("initialized display output '{}'", output->name);
+    if (initialize_output(output)) {
       initialized_selection.insert(output_type);
+    } else {
+      LOG_WARNING("display backend '{}' failed to initialize", output->name);
     }
   }
 
@@ -96,6 +128,81 @@ void initialize_display_outputs() {
   }
 }
 
+namespace {
+void cancel_backend_reload(const output_selection_plan &plan) {
+#ifdef BUILD_X11
+  if (plan.selected.contains(output_t::X11)) { x11_cancel_reload(); }
+#endif
+#ifdef BUILD_HTTP
+  if (plan.selected.contains(output_t::HTTP)) { http_cancel_reload(); }
+#endif
+#ifdef BUILD_NCURSES
+  if (plan.selected.contains(output_t::NCURSES)) { ncurses_cancel_reload(); }
+#endif
+#ifdef BUILD_WAYLAND
+  if (plan.selected.contains(output_t::WAYLAND)) { wayland_cancel_reload(); }
+#endif
+}
+}  // namespace
+
+display_reload::~display_reload() {
+  if (prepared_resources) { cancel_backend_reload(plan); }
+}
+
+void display_reload::prepare(const output_selection_plan &selected,
+                             lua::state &config) {
+  plan = selected;
+  prepared_resources = true;
+#ifdef BUILD_X11
+  if (plan.selected.contains(output_t::X11) && !x11_prepare_reload(config)) {
+    USER_ERR("cannot prepare X11 display");
+  }
+#endif
+#ifdef BUILD_HTTP
+  if (plan.selected.contains(output_t::HTTP) && !http_prepare_reload(config)) {
+    USER_ERR("cannot prepare HTTP port");
+  }
+#endif
+#ifdef BUILD_NCURSES
+  if (plan.selected.contains(output_t::NCURSES) && !ncurses_prepare_reload()) {
+    USER_ERR("cannot prepare terminal output");
+  }
+#endif
+#ifdef BUILD_WAYLAND
+  if (plan.selected.contains(output_t::WAYLAND) &&
+      !wayland_prepare_reload(config)) {
+    USER_ERR("cannot prepare Wayland display");
+  }
+#endif
+}
+
+bool display_reload::retains(const display_output_base *output) const {
+#ifdef BUILD_HTTP
+  if (output->type == output_t::HTTP &&
+      plan.selected.contains(output_t::HTTP) && http_retain_during_reload()) {
+    return true;
+  }
+#endif
+  return false;
+}
+
+bool display_reload::reuse_x11_drawable() const {
+#ifdef BUILD_X11
+  return plan.selected.contains(output_t::X11) && x11_reuse_drawable();
+#endif
+  return false;
+}
+
+void display_reload::activate() const {
+  resolved_outputs = plan.selected;
+  for (auto type : plan.selected) {
+    auto *output = registered_outputs().at(type);
+    if (!initialize_output(output)) {
+      SYSTEM_ERR("prepared '{}' output failed during activation", output->name);
+    }
+    active_display_outputs.push_back(output);
+  }
+}
 std::optional<display_output_base *> get_registered_output(output_t output) {
   auto located = registered_outputs().find(output);
   if (located == registered_outputs().end()) return std::nullopt;

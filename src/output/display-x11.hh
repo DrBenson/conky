@@ -2,7 +2,7 @@
  *
  * Conky, a system monitor, based on torsmo
  *
- * Please see COPYING for details
+ * Please see LICENSE.md and LICENSE.BSD for details
  *
  * Copyright (C) 2018-2021 François Revol et al.
  *
@@ -90,6 +90,10 @@ class display_output_x11 : public display_output_base {
   std::shared_ptr<conky::draw_surface> current_surface;
 #endif /* BUILD_LUA_CAIRO_XLIB */
 };
+
+bool x11_prepare_reload(lua::state &config);
+void x11_cancel_reload();
+bool x11_reuse_drawable();
 
 }  // namespace conky
 

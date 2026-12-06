@@ -1,12 +1,13 @@
 [tools]
 actionlint = "1.7.12"
-bun = "1.4.2"
-cmake = "4.4.3"
-"conda:clang-format" = "18.1.3"
-lefthook = "2.1.14"
+bun = "1.4.5"
+cmake = "4.5.1"
+"conda:clang-format" = "23.1.7"
+lefthook = "2.3.1"
+lychee = "0.24.2"
 ninja = "1.13.2"
-shellcheck = "0.11.0"
-uv = "0.12.19"
+shellcheck = "0.12.0"
+uv = "0.13.13"
 
 [hooks]
 enter = "mise i -q && lefthook install >/dev/null"
@@ -50,7 +51,7 @@ if [ "$missing" -ne 0 ]; then
 Install native dependencies, then rerun `mise run doctor`.
 
 macOS:
-  brew install curl freetype gettext gperf imlib2 lcov librsvg libxfixes libxft libxi libxinerama libxml2 lua pkg-config
+  brew install curl freetype gettext gperf imlib2 lcov librsvg libxfixes libxft libxi libxinerama libxml2 libxrandr lua pkg-config
 
 Debian/Ubuntu:
   See .github/workflows/build-and-test-linux.yaml for the full apt package list used by CI.
